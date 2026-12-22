@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Down for What: Cruise Control</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1c1d;color:#eff5eb;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:30px 5vw 60px}header,footer,.row{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid #39504d;padding-bottom:18px}small,b,code,footer{font:600 13px/1.5 monospace;color:#a4edcc}h1{font:normal clamp(40px,6vw,75px)/1.02 Georgia,serif;letter-spacing:-.04em;margin:46px 0 16px}
+p{color:#b9cdca;margin:8px 0 18px}section{border:1px solid #3c5351;border-radius:16px;padding:22px;background:#162929}
+.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;margin:34px 0}
+#chat{padding:16px;background:#0b181b;border-radius:10px;line-height:1.5;overflow:auto;margin:16px 0}
+#chat span{color:#97b9b7}button,input{font:inherit;border-radius:9px;padding:11px 14px;border:1px solid #51726c;color:inherit;background:#243e3e}
+button{cursor:pointer}button:hover{border-color:#a4edcc}button.primary{font-weight:650;background:#a4edcc;color:#102526;border:0}
+input{flex:1;min-width:100px;width:100%;background:#0b181b}#examples{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}#examples button{font-size:13px;padding:6px 10px}
+a{color:#a4edcc}#pending>div,.record{border-top:1px solid #39504d;padding:12px 0;overflow-wrap:anywhere}
+#pending button{display:block;margin-top:8px}.record{display:flex;justify-content:space-between}#status{color:#ffda90}footer{border-top:1px solid #39504d;padding-top:15px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}section{padding:15px}header{gap:6px}}
+</style></head>
+<body><main>
+<header><b>DOWN FOR WHAT &nbsp; / &nbsp; CC</b><small id="mode">Connecting…</small></header>
+<h1>Cruise Control</h1><p id="intro">Start the local runner to connect.</p>
+<div class="grid">
+<section><div class="row"><small>01 &nbsp; PLAYER CHAT</small><code id="project"></code></div>
+<div id="chat"><div><span>Lena &nbsp;</span> I can barely read chat during a raid.</div><div><span>Rio &nbsp;</span> Try a larger font. We can see the change right here.</div></div>
+<form id="form" class="row"><input aria-label="Suggestion" id="message" maxlength="2005" required value="/dfw larger chat"><button class="primary">Suggest</button></form>
+<div id="examples"><button>larger chat</button><button>gold text</button><button>taller chat</button><button>reset chat</button></div>
+<p id="notice" role="status"></p><small id="settings"></small></section>
+<section><div class="row"><small>02 &nbsp; REVIEW</small><code id="agent"></code></div>
+<p id="review"></p><div id="pending"></div><small>03 &nbsp; ITERATIONS</small><p id="status" role="status"></p><div id="history"></div></section>
+</div><footer><span id="version"></span><a href="https://dfw.aiinseattle.com/getting-started#project" target="_blank" rel="noopener">Connect a DFW project ↗</a><a href="https://github.com/hyliandanny/dfw-cruise-control">Run with Claude or Codex ↗</a></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const line=(node,tag,text)=>{const child=document.createElement(tag);child.textContent=text;node.append(child);return child}
+// The public page is an offline rehearsal. All state stays in this tab.
+const offline=location.protocol==='file:'||location.hostname.endsWith('.github.io')
+const initial={size:15,height:180,color:'#e9eee9'}
+const sample={version:'0.1.0',demo:true,project:'aetherfall',agent:'sample',settings:{...initial},history:[],pending:[],status:'Ready'}
+function local(body){
+ if(body.action!=='approve'){
+   const text=body.text.trim()
+   if(!/^\/dfw\s+\S/.test(text))throw Error('Use /dfw followed by an idea.')
+   sample.pending.push({id:body.key,request:text.slice(5).trim()})
+   return {reference:body.key}
+ }
+ const index=sample.pending.findIndex(c=>c.id===body.id)
+ if(index<0)throw Error('Already reviewed.')
+ const card=sample.pending.splice(index,1)[0]
+ const changes=new Map([['larger chat',{size:22}],['gold text',{color:'#ffcd62'}],['taller chat',{height:260}],['reset chat',initial]])
+ const patch=changes.get(card.request.toLowerCase())
+ if(patch)Object.assign(sample.settings,patch)
+ sample.history.unshift([card.id,patch?'applied':'unsupported'])
+ sample.history=sample.history.slice(0,8)
+ sample.status=patch?'Applied · '+card.id.slice(0,8):'Sample rules only · try one of the four examples'
+ return {approved:true}
+}
+let previous='',retry
+async function send(body){
+ if(offline)return local(body)
+ const r=await fetch('/idea',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!r.ok)throw Error('Unable to confirm. Retry the same suggestion.')
+ return r.json()
+}
+el('form').onsubmit=async event=>{
+ event.preventDefault()
+ const text=el('message').value.trim()
+ if(!retry||retry.text!==text)retry={key:crypto.randomUUID(),text}
+ try{const result=await send(retry);retry=null;el('notice').textContent='Submitted · '+result.reference.slice(0,8);await refresh()}
+ catch(e){el('notice').textContent=e.message}
+}
+el('examples').onclick=e=>{if(e.target.tagName==='BUTTON')el('message').value='/dfw '+e.target.textContent}
+async function refresh(){
+ try{
+ const s=offline?sample:await fetch('/state',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()})
+ if(JSON.stringify(s)===previous)return
+ previous=JSON.stringify(s)
+ el('mode').textContent=s.demo?'LOCAL REHEARSAL':'CONNECTED TO DFW'
+ el('intro').textContent=s.demo?'Try a suggestion, approve it here and watch chat change. This rehearsal uses temporary local cards.':'Send a suggestion to your DFW filmstrip. Only approved cards reach the contributor.'
+ el('review').textContent=s.demo?(s.pending.length?'Choose an idea to try.':'Waiting for a suggestion.'):'Open your DFW filmstrip and RSVP “I’m in” on the card.'
+ el('agent').textContent=s.agent==='sample'?'Sample rules · no AI':s.agent
+ el('project').textContent=s.project
+ el('version').textContent='DFW: CC v'+s.version+' · First release · Live chat styling'
+ el('status').textContent=s.status
+ el('settings').textContent=s.settings.size+'px type · '+s.settings.height+'px panel · '+s.settings.color
+ Object.assign(el('chat').style,{height:s.settings.height+'px',fontSize:s.settings.size+'px',color:s.settings.color})
+ el('pending').replaceChildren()
+ for(const c of s.pending){
+ const row=line(el('pending'),'div',c.request)
+ const btn=line(row,'button','I’m in');btn.className='primary'
+ btn.onclick=async()=>{try{await send({action:'approve',id:c.id});await refresh()}catch(e){el('notice').textContent=e.message}}
+ }
+ el('history').replaceChildren()
+ for(const [id,state] of s.history){let row=line(el('history'),'div','');row.className='record';line(row,'code',id.slice(0,8));line(row,'span',state)}
+ }catch{previous='';el('mode').textContent='DISCONNECTED'}
+}
+refresh();if(!offline)setInterval(refresh,1200)
+</script></body></html>
